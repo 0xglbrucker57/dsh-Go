@@ -34,7 +34,8 @@ concurrency:
 env:
   TZ: Asia/Shanghai
   FLUTTER_VERSION: '3.47.7'
-  GRADLE_OPTS: -Xmx2560m -XX:MaxMetaspaceSize=768m -Dorg.gradle.daemon=false -Dorg.gradle.vfs.watch=false -Dorg.gradle.workers.max=2
+  GRADLE_OPTS: -Xmx4096m -XX:MaxMetaspaceSize=1024m -Dorg.gradle.daemon=false -Dorg.gradle.vfs.watch=false -Dorg.gradle.workers.max=2
+  JAVA_TOOL_OPTIONS: -Xmx4096m
 
 jobs:
   apk:
@@ -115,6 +116,13 @@ jobs:
           flutter precache --android
           printf 'sdk.dir=%s\nflutter.sdk=%s\n' "$SDK" "$FLUTTER_ROOT" > app/android/local.properties
           echo 'Android SDK ready'
+      - name: Free runner disk
+        run: |
+          set -uo pipefail
+          df -h / | tail -1
+          sudo rm -rf "$ANDROID_HOME/emulator" "$ANDROID_HOME/system-images" /usr/share/dotnet /opt/ghc 2>/dev/null || true
+          df -h / | tail -1
+
       - name: Cache Gradle
         uses: actions/cache@v4
         with:
@@ -139,16 +147,15 @@ jobs:
           DSH_SKIP_RUNTIME: '1'
         run: |
           set -uo pipefail
-          df -h / /tmp | tail -3
-          if ! bash tooling/build-apk.sh -f arm64 --no-companion --build-name "${{ steps.ver.outputs.name }}" 2>&1 | tee /tmp/build.log; then
-            # 把真正的报错变成 annotation，匿名也能从 check-runs 读到
-            # 注解有配额（~10 条），只放最关键的：What went wrong + Caused by + 磁盘
-            sed -n '/What went wrong/,+4p' /tmp/build.log | head -5 | while IFS= read -r l; do echo "::error::W $l"; done
-            grep -m2 -A 2 'Caused by' /tmp/build.log | head -6 | while IFS= read -r l; do echo "::error::C $l"; done
-            df -h / /tmp | tail -2 | while IFS= read -r l; do echo "::error::D $l"; done
+          df -h / /tmp
+          free -m
+          # --verbose 必须带：不加的话 flutter 会吞掉 Gradle 的 Caused by
+          if ! bash tooling/build-apk.sh -f arm64 --no-companion --build-name "${{ steps.ver.outputs.name }}" -- --verbose 2>&1 | tee /tmp/build.log; then
+            echo "::error::DIAG disk=$(df -h /tmp | tail -1 | tr -s ' ') memavail=$(free -m | awk '/Mem:/{print $7}')MB loglines=$(wc -l < /tmp/build.log)"
+            grep -m4 'Caused by' /tmp/build.log | cut -c1-280 | while IFS= read -r l; do echo "::error::C $l"; done
+            grep -m4 -E 'FAILURE:|OutOfMemoryError|No space left|java\.io\.|Could not|Execution failed' /tmp/build.log | cut -c1-280 | while IFS= read -r l; do echo "::error::E $l"; done
             exit 1
           fi
-
       - name: Verify runtime is excluded
         run: |
           set -euo pipefail
