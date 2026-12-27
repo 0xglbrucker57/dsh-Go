@@ -656,7 +656,9 @@ class SshHostLink implements HostLink {
         // survived; a dead one triggers reconnect without waiting for the
         // regular keepalive.
         unawaited(() async {
-          final alive = await _ping(const Duration(seconds: 5));
+          // 2s 而不是 5s：Wi-Fi 切蜂窝时旧 TCP 是半开的，探活越快越好，
+          // 这一步失败会立刻 _lost 触发重连，缩短用户看到的「卡住」窗口。
+          final alive = await _ping(const Duration(seconds: 2));
           if (!alive) {
             _backoff.reset();
             _lost(

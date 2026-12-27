@@ -562,6 +562,10 @@ class ChatController extends Notifier<ChatState> {
 
   /// 连续自动重同步失败计数：到 3 次就熔断，等用户手动点「重新同步」。
   int _autoResyncFailures = 0;
+
+  /// 同步看门狗：进入「正在同步对话」后 8 秒仍拿不到控制权，
+  /// 说明底层隧道已经半开（Wi-Fi 切蜂窝时旧 TCP 不会报错），强制重连再同步。
+  Timer? _syncWatchdog;
   bool _autoApprove = false;
   Set<String> _autoAnswered = const {};
   HostRef? _approvalHost;
@@ -686,8 +690,14 @@ class ChatController extends Notifier<ChatState> {
     // 不等 2 秒防抖（那是断流当下的兜底，这里是外部信号触发的加速）。
     final netKicks = ref.read(networkKicksProvider).listen((_) {
       if (!ref.mounted) return;
-      if (!state.streamLost || state.resyncing) return;
-      if (_client == null) return;
+      if (state.resyncing) return;
+      final client = _client;
+      if (client == null) return;
+      // 网络变了而界面还没拿到控制权（含「正在同步对话」）：
+      // 旧隧道可能半开且不会报错，直接重连 + 重新同步，别等 onError。
+      if (state.controlReady && !state.streamLost) return;
+      _autoResyncFailures = 0; // 换网是新的机会，重置熔断配额
+      client.mux.reconnect();
       unawaited(resync());
     });
     ref.onDispose(() {
@@ -704,6 +714,8 @@ class ChatController extends Notifier<ChatState> {
       _awayTimer?.cancel();
       _autoResync?.cancel();
       _autoResync = null;
+      _syncWatchdog?.cancel();
+      _syncWatchdog = null;
       unawaited(netKicks.cancel());
       unawaited(_sub?.cancel());
       unawaited(_states?.cancel());
@@ -842,6 +854,7 @@ class ChatController extends Notifier<ChatState> {
         clearConversationContinuation: true,
       );
     }
+    _armSyncWatchdog();
   }
 
   /// A first prompt may arrive immediately after session/create. Wait for the
@@ -913,6 +926,28 @@ class ChatController extends Notifier<ChatState> {
 
   /// 断流后自动重同步：2 秒后做一次机会性重试，条件不满足就罢手。
   /// 单飞防抖（重排即取消），resync 结束与 dispose 都会清掉它，避免无限刷屏。
+  /// 启动同步看门狗：8 秒内拿不到快照就当作半开僵尸流处理。
+  void _armSyncWatchdog() {
+    _syncWatchdog?.cancel();
+    _syncWatchdog = Timer(const Duration(seconds: 8), () {
+      _syncWatchdog = null;
+      if (!ref.mounted) return;
+      if (state.controlReady) return;
+      // 正在手动/自动 resync 时让它自己跑完；卡死由 resync 的 10s 超时兜底。
+      if (state.resyncing) return;
+      final client = _client;
+      if (client == null) return;
+      _autoResyncFailures = 0; // 僵尸流不算「连续失败」，重新给配额
+      client.mux.reconnect();
+      unawaited(resync());
+    });
+  }
+
+  void _disarmSyncWatchdog() {
+    _syncWatchdog?.cancel();
+    _syncWatchdog = null;
+  }
+
   void _scheduleAutoResync() {
     // 熔断：连续失败 3 次后不再排期，避免每 2 秒一轮把界面钉在「正在同步对话」。
     if (_autoResyncFailures >= 3) return;
@@ -1052,6 +1087,7 @@ class ChatController extends Notifier<ChatState> {
               _publish(freshSnapshot: true);
               if (!_syncReady.isCompleted) _syncReady.complete(true);
               _autoResyncFailures = 0; // 同步成功，熔断计数清零
+              _disarmSyncWatchdog();
               _activateInteraction();
             } else if (changed) {
               _schedule();
