@@ -418,6 +418,10 @@ class ActiveHostController extends Notifier<HostRef> {
         if (kNasLite && next.isLocal) {
           // 纯远程端没有本机运行时：启动直接落到已配置的远程主机上，
           // 不回到会报「本机引擎出错」的本地界面。
+          // 先等 hostsProvider 的第一次异步加载：build() 首帧返回的是空列表，
+          // 不 await 的话这里永远读到 0 台远程主机。
+          await ref.read(hostsProvider.notifier).ready;
+          if (_touched || !owner.mounted) return;
           final firstRemote = _firstConfiguredRemote();
           if (firstRemote != null) {
             next = firstRemote;

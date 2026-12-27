@@ -559,6 +559,9 @@ class ChatController extends Notifier<ChatState> {
   Object? _resyncOwner;
   /// 断流后的自动重同步：单飞定时器，resync 结束与 dispose 都会取消它。
   Timer? _autoResync;
+
+  /// 连续自动重同步失败计数：到 3 次就熔断，等用户手动点「重新同步」。
+  int _autoResyncFailures = 0;
   bool _autoApprove = false;
   Set<String> _autoAnswered = const {};
   HostRef? _approvalHost;
@@ -911,6 +914,9 @@ class ChatController extends Notifier<ChatState> {
   /// 断流后自动重同步：2 秒后做一次机会性重试，条件不满足就罢手。
   /// 单飞防抖（重排即取消），resync 结束与 dispose 都会清掉它，避免无限刷屏。
   void _scheduleAutoResync() {
+    // 熔断：连续失败 3 次后不再排期，避免每 2 秒一轮把界面钉在「正在同步对话」。
+    if (_autoResyncFailures >= 3) return;
+    _autoResyncFailures++;
     _autoResync?.cancel();
     _autoResync = Timer(const Duration(seconds: 2), () {
       _autoResync = null;
@@ -1045,6 +1051,7 @@ class ChatController extends Notifier<ChatState> {
               // One publication: no ready state containing the old inbox.
               _publish(freshSnapshot: true);
               if (!_syncReady.isCompleted) _syncReady.complete(true);
+              _autoResyncFailures = 0; // 同步成功，熔断计数清零
               _activateInteraction();
             } else if (changed) {
               _schedule();
