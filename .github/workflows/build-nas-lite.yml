@@ -147,6 +147,8 @@ jobs:
           set -euo pipefail
           cd app
           flutter analyze \
+            lib/nas_lite.dart \
+            lib/ui/settings/settings_screen.dart \
             lib/state/chat_state.dart \
             lib/state/onboarding_state.dart \
             lib/state/slim_mode_state.dart \
@@ -182,7 +184,7 @@ jobs:
           df -h / /tmp
           free -m
           # --verbose 必须带：不加的话 flutter 会吞掉 Gradle 的 Caused by
-          if ! bash tooling/build-apk.sh -f arm64 --no-companion --no-star --build-name "${{ steps.ver.outputs.name }}" -- --verbose 2>&1 | tee /tmp/build.log; then
+          if ! bash tooling/build-apk.sh -f arm64 --no-companion --no-star --build-name "${{ steps.ver.outputs.name }}" -- --verbose --dart-define=DSH_NAS_LITE=true --dart-define=DSH_UPDATE_CHANNEL=run --dart-define=DSH_UPDATE_FEED= 2>&1 | tee /tmp/build.log; then
             echo "::error::DIAG disk=$(df -h /tmp | tail -1 | tr -s ' ') memavail=$(free -m | awk '/Mem:/{print $7}')MB loglines=$(wc -l < /tmp/build.log)"
             grep -m4 'Caused by' /tmp/build.log | cut -c1-280 | while IFS= read -r l; do echo "::error::C $l"; done
             grep -m4 -E 'FAILURE:|OutOfMemoryError|No space left|java\.io\.|Could not|Execution failed' /tmp/build.log | cut -c1-280 | while IFS= read -r l; do echo "::error::E $l"; done

@@ -8,6 +8,7 @@ import '../../desktop/ui/desktop_bits.dart';
 import '../../desktop/ui/desktop_layout_state.dart' show desktopFirstRunDoneProvider;
 import '../../desktop/window.dart';
 import '../../l10n/l10n.dart';
+import '../../nas_lite.dart';
 import '../../runtime/local_footprint.dart';
 import '../../runtime/runtime_state.dart';
 import '../../state/agent_backend_state.dart';
@@ -223,7 +224,7 @@ class SettingsScreen extends ConsumerWidget {
         SettingsSection(
           title: l10n.hubGroupCapabilities,
           children: [
-            if (!desktop)
+            if (!desktop && !kNasLite)
               if (android || ios)
                 SettingsTile(
                   icon: AppIcons.phoneControl,
@@ -376,7 +377,7 @@ class SettingsScreen extends ConsumerWidget {
         SettingsSection(
           title: l10n.hubGroupHosts,
           children: [
-            if (!desktop && engine != null)
+            if (!desktop && !kNasLite && engine != null)
               SettingsTile(
                 icon: AppIcons.engine,
                 tint: SettingsHues.hosts,
