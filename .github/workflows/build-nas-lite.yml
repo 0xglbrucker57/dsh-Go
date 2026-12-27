@@ -115,15 +115,28 @@ jobs:
           flutter precache --android
           printf 'sdk.dir=%s\nflutter.sdk=%s\n' "$SDK" "$FLUTTER_ROOT" > app/android/local.properties
           echo 'Android SDK ready'
+      - name: Resolve dependencies
+        run: |
+          set -uo pipefail
+          cd app
+          if ! flutter pub get 2>&1 | tee /tmp/pubget.log; then
+            tail -25 /tmp/pubget.log | while IFS= read -r l; do echo "::error::pubget: $l"; done
+            exit 1
+          fi
+
       - name: Build (runtime-free)
         env:
           DSH_SKIP_RUNTIME: '1'
         run: |
-          set -euo pipefail
-          bash tooling/build-apk.sh \
-            -f arm64 \
-            --no-companion \
-            --build-name "${{ steps.ver.outputs.name }}"
+          set -uo pipefail
+          if ! bash tooling/build-apk.sh -f arm64 --no-companion --build-name "${{ steps.ver.outputs.name }}" 2>&1 | tee /tmp/build.log; then
+            # 把真正的报错变成 annotation，匿名也能从 check-runs 读到
+            grep -iE 'error|exception|failed|not found|cannot|undefined|\[E\]' /tmp/build.log | tail -20 | while IFS= read -r l; do
+              echo "::error::$l"
+            done
+            tail -15 /tmp/build.log | while IFS= read -r l; do echo "::error::tail: $l"; done
+            exit 1
+          fi
 
       - name: Verify runtime is excluded
         run: |
