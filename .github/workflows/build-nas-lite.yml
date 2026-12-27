@@ -149,6 +149,10 @@ jobs:
           flutter analyze \
             lib/nas_lite.dart \
             lib/ui/settings/settings_screen.dart \
+            lib/ui/settings/about_page.dart \
+            lib/ui/shell/home_shell.dart \
+            lib/ui/remote/host_switcher.dart \
+            lib/state/hosts_state.dart \
             lib/state/chat_state.dart \
             lib/state/onboarding_state.dart \
             lib/state/slim_mode_state.dart \

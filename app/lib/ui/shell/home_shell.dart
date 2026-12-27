@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 // See THIRD_PARTY_NOTICES.md.
 
+import '../../nas_lite.dart';
 import 'dart:async';
 import 'dart:math' as math;
 
@@ -317,11 +318,12 @@ class _HomeShellState extends ConsumerState<HomeShell> with TickerProviderStateM
       ],
     ],
     // Daily update check + install resume (draws nothing).
-    const UpdateLaunchCheck(),
+    if (!kNasLite) const UpdateLaunchCheck(),
     // The voice model chosen during setup: download, resume, ready / failed notices (draws nothing).
     const VoiceModelHost(),
     // 公测版: once in a while, an invitation to star the project (draws nothing).
-    StarPromptHost(drawer: _drawer, quickPanel: _quickPanel),
+    if (!kNasLite)
+      StarPromptHost(drawer: _drawer, quickPanel: _quickPanel),
     // App links / shared files: routes them to their feature (draws nothing).
     const LinkHost(),
     // Pairing links for the companion's neighbors: asks before pairing (draws nothing).

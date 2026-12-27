@@ -181,7 +181,7 @@ class SettingsScreen extends ConsumerWidget {
                   onTap: () => Navigator.of(context).push(SettingsSearchPage.route()),
                 ),
         ),
-        const SettingsOverview(),
+        if (!kNasLite) const SettingsOverview(),
         if (slim.shows(SlimFeature.whaleIsland)) const WhaleIslandSettingsBanner(),
         SettingsSection(
           title: l10n.hubGroupAi,

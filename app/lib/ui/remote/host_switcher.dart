@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import '../../nas_lite.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -132,7 +133,7 @@ class HostSheet extends ConsumerWidget {
               SheetGroup(
                 margin: const EdgeInsets.fromLTRB(SheetTitleBar.inset, 0, SheetTitleBar.inset, 12),
                 children: [
-                  if (localAvailable)
+                  if (!kNasLite && localAvailable)
                     _HostRow(
                       host: HostRef.local,
                       title: l10n.commonThisPhone,
@@ -186,7 +187,7 @@ class HostSheet extends ConsumerWidget {
                 margin: const EdgeInsets.fromLTRB(SheetTitleBar.inset, 0, SheetTitleBar.inset, 12),
                 children: [
                   // The hive is a tap from the drawer: all the agents of all Hosts, and their rooms.
-                  if (!isDesktop) const HiveEntryTile(),
+                  if (!kNasLite && !isDesktop) const HiveEntryTile(),
                   if (companion)
                     SettingsTile(
                       icon: AppIcons.pet,

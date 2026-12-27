@@ -3,6 +3,8 @@ import 'dart:convert';
 import 'dart:io' show Platform;
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../nas_lite.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:url_launcher/url_launcher.dart';
 
@@ -392,6 +394,13 @@ class ActiveHostController extends Notifier<HostRef> {
     return host.isLocal && fallback.isThisComputer ? fallback : host;
   }
 
+  /// nas-lite：已保存的远程主机里的第一台（目前只有 SSH 主机）。
+  HostRef? _firstConfiguredRemote() {
+    final hosts = ref.read(hostsProvider);
+    if (hosts.ssh.isNotEmpty) return HostRef.ssh(hosts.ssh.first.id);
+    return null;
+  }
+
   Future<void> _restore() async {
     final owner = ref;
     try {
@@ -404,7 +413,19 @@ class ActiveHostController extends Notifier<HostRef> {
         unawaited(prefs.setString(prefsKey, restored.encode()).catchError((_) => false));
       }
       final autoConnect = prefs.getBool(RemoteAutoConnectController.prefsKey) ?? true;
-      if (!_touched && owner.mounted && autoConnect) state = restored;
+      if (!_touched && owner.mounted && autoConnect) {
+        var next = restored;
+        if (kNasLite && next.isLocal) {
+          // 纯远程端没有本机运行时：启动直接落到已配置的远程主机上，
+          // 不回到会报「本机引擎出错」的本地界面。
+          final firstRemote = _firstConfiguredRemote();
+          if (firstRemote != null) {
+            next = firstRemote;
+            unawaited(prefs.setString(prefsKey, next.encode()).catchError((_) => false));
+          }
+        }
+        state = next;
+      }
     } catch (_) {
       // No preferences backend (tests): stay on 本机.
     }

@@ -1,6 +1,7 @@
 // About DSH Go: app information, the original author and personal profiles,
 // then the brand mark, slogan and unofficial-app disclaimer.
 
+import '../../nas_lite.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -42,16 +43,17 @@ class AboutPage extends ConsumerWidget {
     return AppPage.list(
       title: l10n.hubAbout,
       children: [
-        const StargazerPlaqueCard(),
+        if (!kNasLite) const StargazerPlaqueCard(),
         SettingsSection(
           children: [
             SettingsTile(
               spot: Spots.version,
               value: Text(version, style: AppType.tabular(theme.textTheme.bodyMedium!)),
             ),
-            const AppUpdateTiles(),
-            SettingsTile(
-              key: const ValueKey('settings-star'),
+            if (!kNasLite) const AppUpdateTiles(),
+            if (!kNasLite)
+              SettingsTile(
+                key: const ValueKey('settings-star'),
               spot: Spots.star,
               onTap: () => unawaited(
                 openStarProject(ProviderScope.containerOf(context, listen: false), ScaffoldMessenger.maybeOf(context)),
