@@ -25,7 +25,7 @@ on:
     branches: [nas-lite]
 
 permissions:
-  contents: read
+  contents: write   # 用于自动发布 Release
 
 concurrency:
   group: build-nas-lite-${{ github.ref }}
@@ -142,6 +142,38 @@ jobs:
             exit 1
           fi
 
+      - name: Analyze changed files
+        run: |
+          set -euo pipefail
+          cd app
+          flutter analyze \
+            lib/state/chat_state.dart \
+            lib/state/onboarding_state.dart \
+            lib/state/slim_mode_state.dart \
+            lib/remote/ssh/ssh_link.dart
+
+      - name: Restore release keystore
+        env:
+          KEYSTORE_B64: ${{ secrets.KEYSTORE_B64 }}
+          KEYSTORE_PASS: ${{ secrets.KEYSTORE_PASS }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASS: ${{ secrets.KEY_PASS }}
+        run: |
+          set -euo pipefail
+          if [ -z "${KEYSTORE_B64:-}" ]; then
+            echo "::error::secrets.KEYSTORE_B64 为空，拒绝构建（否则会静默回落 debug 签名）"
+            exit 1
+          fi
+          mkdir -p app/android
+          printf '%s' "$KEYSTORE_B64" | base64 -d > app/android/nas-lite-release.jks
+          test -s app/android/nas-lite-release.jks || { echo "::error::keystore 解码为空"; exit 1; }
+          # storeFile 必须绝对路径：Gradle 的 file() 以 app/android/app 为基准
+          printf 'storeFile=%s\nstorePassword=%s\nkeyAlias=%s\nkeyPassword=%s\n' \
+            "${{ github.workspace }}/app/android/nas-lite-release.jks" \
+            "$KEYSTORE_PASS" "$KEY_ALIAS" "$KEY_PASS" > app/android/key.properties
+          chmod 600 app/android/key.properties app/android/nas-lite-release.jks
+          echo "keystore 已就位（$(stat -c %s app/android/nas-lite-release.jks) 字节）"
+
       - name: Build (runtime-free)
         env:
           DSH_SKIP_RUNTIME: '1'
@@ -150,7 +182,7 @@ jobs:
           df -h / /tmp
           free -m
           # --verbose 必须带：不加的话 flutter 会吞掉 Gradle 的 Caused by
-          if ! bash tooling/build-apk.sh -f arm64 --no-companion --build-name "${{ steps.ver.outputs.name }}" -- --verbose 2>&1 | tee /tmp/build.log; then
+          if ! bash tooling/build-apk.sh -f arm64 --no-companion --no-star --build-name "${{ steps.ver.outputs.name }}" -- --verbose 2>&1 | tee /tmp/build.log; then
             echo "::error::DIAG disk=$(df -h /tmp | tail -1 | tr -s ' ') memavail=$(free -m | awk '/Mem:/{print $7}')MB loglines=$(wc -l < /tmp/build.log)"
             grep -m4 'Caused by' /tmp/build.log | cut -c1-280 | while IFS= read -r l; do echo "::error::C $l"; done
             grep -m4 -E 'FAILURE:|OutOfMemoryError|No space left|java\.io\.|Could not|Execution failed' /tmp/build.log | cut -c1-280 | while IFS= read -r l; do echo "::error::E $l"; done
@@ -175,3 +207,12 @@ jobs:
           path: app/build/app/outputs/flutter-apk/*arm64*release*.apk
           if-no-files-found: error
           retention-days: 14
+
+      - name: Publish to release (direct download)
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: nas-lite-latest
+          name: nas-lite latest
+          prerelease: true
+          overwrite_files: true
+          files: app/build/app/outputs/flutter-apk/*arm64*release*.apk
