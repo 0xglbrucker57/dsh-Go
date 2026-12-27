@@ -61,7 +61,7 @@ jobs:
           echo "version name: $name"
 
       - name: Set up JDK 17
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: '17'
@@ -75,18 +75,46 @@ jobs:
 
       - name: Set up Android SDK (NDK / platform / build-tools)
         run: |
-          set -euo pipefail
-          # runner 预装 Android SDK；用它的 sdkmanager 补齐 Flutter 需要的版本
-          ext=$(find "$FLUTTER_ROOT/packages/flutter_tools/gradle/src/main" -name 'FlutterExtension.*' -print -quit)
-          ndk=$(grep -oE 'ndkVersion[^"]*"[0-9.]+"' "$ext" | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | head -1)
-          sdkv=$(grep -oE 'compileSdkVersion[^0-9]*[0-9]+' "$ext" | grep -oE '[0-9]+$' | head -1)
-          echo "compileSdk=$sdkv ndk=$ndk ANDROID_HOME=$ANDROID_HOME"
-          yes | sdkmanager --licenses >/dev/null || true
-          sdkmanager "platform-tools" "platforms;android-${sdkv}" "build-tools;${sdkv}.0.0" "ndk;${ndk}" "cmake;3.22.1"
-          flutter config --no-analytics --android-sdk "$ANDROID_HOME" --jdk-dir "$JAVA_HOME"
-          flutter precache --android
-          printf 'sdk.dir=%s\nflutter.sdk=%s\n' "$ANDROID_HOME" "$FLUTTER_ROOT" > app/android/local.properties
+          set -u
+          # runner 预装 Android SDK，但 sdkmanager 不在 PATH 上（上一版因此 exit 127）。
+          SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          export ANDROID_HOME="$SDK" ANDROID_SDK_ROOT="$SDK"
+          echo "SDK=$SDK"
+          ls -1 "$SDK" 2>/dev/null | head -20 || true
 
+          SDKM=""
+          for c in "$SDK"/cmdline-tools/latest/bin/sdkmanager "$SDK"/cmdline-tools/*/bin/sdkmanager "$SDK"/tools/bin/sdkmanager; do
+            if [ -x "$c" ]; then SDKM="$c"; break; fi
+          done
+          if [ -z "$SDKM" ]; then SDKM="$(command -v sdkmanager || true)"; fi
+          echo "sdkmanager=$SDKM"
+          if [ -z "$SDKM" ]; then
+            echo "::error::sdkmanager not found under $SDK"
+            ls -R "$SDK/cmdline-tools" 2>/dev/null | head -30 || true
+            exit 1
+          fi
+
+          ext=$(find "$FLUTTER_ROOT/packages/flutter_tools/gradle/src/main" -name 'FlutterExtension.*' -print -quit 2>/dev/null || true)
+          echo "FlutterExtension=$ext"
+          ndk=$(grep -ohE 'ndkVersion[^"]*"[0-9.]+"' "$ext" 2>/dev/null | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | head -1 || true)
+          sdkv=$(grep -ohE 'compileSdkVersion[^0-9]*[0-9]+' "$ext" 2>/dev/null | grep -oE '[0-9]+$' | head -1 || true)
+          echo "compileSdk=${sdkv:-?} ndk=${ndk:-?}"
+          if [ -z "${sdkv:-}" ]; then
+            echo "::error::could not detect compileSdkVersion from FlutterExtension"
+            sed -n '1,40p' "$ext" 2>/dev/null || true
+            exit 1
+          fi
+
+          yes | "$SDKM" --sdk_root="$SDK" --licenses >/dev/null 2>&1 || true
+          pkgs="platform-tools platforms;android-${sdkv} build-tools;${sdkv}.0.0 cmake;3.22.1"
+          if [ -n "${ndk:-}" ]; then pkgs="$pkgs ndk;${ndk}"; fi
+          # shellcheck disable=SC2086
+          "$SDKM" --sdk_root="$SDK" $pkgs || { echo "::error::sdkmanager install failed: $pkgs"; exit 1; }
+
+          flutter config --no-analytics --android-sdk "$SDK"
+          flutter precache --android
+          printf 'sdk.dir=%s\nflutter.sdk=%s\n' "$SDK" "$FLUTTER_ROOT" > app/android/local.properties
+          echo 'Android SDK ready'
       - name: Build (runtime-free)
         env:
           DSH_SKIP_RUNTIME: '1'
