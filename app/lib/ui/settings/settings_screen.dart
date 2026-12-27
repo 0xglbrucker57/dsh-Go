@@ -162,7 +162,8 @@ class SettingsScreen extends ConsumerWidget {
         : ref.watch(hostNameProvider(host)) ?? l10n.commonRemoteHost;
     // 帮助与关于.
     final update = ref.watch(appUpdateProvider);
-    final newVersion = update.hasUpdate && !update.isSkipped;
+    // nas-lite 不带官方更新源：连徽标判断都不做，杜绝「有新版本」气泡
+    final newVersion = !kNasLite && update.hasUpdate && !update.isSkipped;
 
     final page = AppPage.list(
       title: l10n.commonSettings,
