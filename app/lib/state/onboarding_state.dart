@@ -24,7 +24,7 @@ class OnboardingPrefs {
     this.welcomeSeen = false,
     this.officialChannelsSeen = false,
     this.keySkipped = false,
-    this.localDeclined = false,
+    this.localDeclined = true,
     this.setupStep,
   });
 
@@ -94,7 +94,7 @@ class OnboardingPrefsController extends Notifier<OnboardingPrefs> {
         welcomeSeen: prefs.getBool(_welcomeKey) ?? false,
         officialChannelsSeen: prefs.getBool(_officialChannelsKey) ?? false,
         keySkipped: prefs.getBool(_skippedKey) ?? false,
-        localDeclined: prefs.getBool(_declinedKey) ?? false,
+        localDeclined: prefs.getBool(_declinedKey) ?? true,
         setupStep: SetupStep.parse(prefs.getString(_setupStepKey)),
       );
     } catch (_) {

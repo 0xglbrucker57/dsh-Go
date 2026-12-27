@@ -329,7 +329,7 @@ class SshHostLink implements HostLink {
           HostLinkErrorKind.tunnelFailed,
           appL10n.remoteErrDshPort,
           detail: '$e',
-          retryable: _config.dshMode == SshDshMode.managed,
+          retryable: true,
           diagnosticCode: e is TimeoutException
               ? HostLinkDiagnosticCode.sshTunnelTimedOut
               : e is TunnelRefused

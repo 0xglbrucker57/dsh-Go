@@ -36,7 +36,16 @@ enum SlimFeature {
 }
 
 class SlimModeState {
-  const SlimModeState({this.hidden = const {}, this.loaded = false});
+  const SlimModeState({this.hidden = _allHidden, this.loaded = false});
+
+  /// 首启默认全部收起（精简模式开）；设置里可逐项放回来，存过之后以存储为准。
+  static const _allHidden = <SlimFeature>{
+    SlimFeature.companion,
+    SlimFeature.tavern,
+    SlimFeature.pets,
+    SlimFeature.whaleIsland,
+    SlimFeature.community,
+  };
 
   /// Put away. Empty: 精简模式 is off and everything shows.
   final Set<SlimFeature> hidden;
@@ -74,11 +83,13 @@ class SlimModeController extends Notifier<SlimModeState> {
   }
 
   Future<void> _load() async {
-    var hidden = const <SlimFeature>{};
+    var hidden = SlimModeState._allHidden;
     try {
       final prefs = await SharedPreferences.getInstance();
       final names = SlimFeature.values.asNameMap();
-      hidden = {for (final name in prefs.getStringList(key) ?? const <String>[]) ?names[name]};
+      final stored = prefs.getStringList(key);
+      // 没存过（首启）就全收起；存过就按保存的解析（空列表 = 全部显示）。
+      hidden = stored == null ? SlimModeState._allHidden : {for (final name in stored) ?names[name]};
     } catch (_) {
       // No preferences backend (tests) or an unreadable store: everything shows.
     }

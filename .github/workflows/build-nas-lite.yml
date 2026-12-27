@@ -1,0 +1,101 @@
+# nas-lite：只带远程连接的瘦身 APK（去掉内置引擎）
+#
+# 与官方 Release APK 的区别：
+# - DSH_SKIP_RUNTIME=1：不打 runtime/out（Ubuntu rootfs + proot .so）与
+#   libtawcroot / libdsh-pty，APK 只剩 Flutter UI + 远程连接（SSH / Relay / 直连）。
+# - --no-companion：不带授权素材包（仓库里没有，也没必要为自用引入）。
+# - 无 key.properties 时 Gradle 回落 debug 签名，自用可直接安装；
+#   想要固定签名就在 fork 里放 android/key.properties + keystore（不要提交密钥）。
+#
+# 工具链版本对齐作者路径：tooling/setup-toolchain.sh 自装 JDK 17 + Flutter 3.47.7
+# + Android SDK，NDK/compileSdk 从 Flutter Gradle 插件里探测，不写死。
+name: build-nas-lite
+
+on:
+  workflow_dispatch:
+    inputs:
+      build_name:
+        description: 版本名（X.Y.Z，可带 -后缀）
+        required: false
+        default: ''
+        type: string
+  push:
+    branches: [nas-lite]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-nas-lite-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  TZ: Asia/Shanghai
+  # 只出 arm64 手机包，砍掉本地引擎后构建很轻，daemon 与 VFS 监视都关掉。
+  GRADLE_OPTS: -Xmx2560m -XX:MaxMetaspaceSize=768m -Dorg.gradle.daemon=false -Dorg.gradle.vfs.watch=false -Dorg.gradle.workers.max=2
+
+jobs:
+  apk:
+    name: Build nas-lite arm64 APK
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Resolve version name
+        id: ver
+        env:
+          FROM_INPUT: ${{ inputs.build_name }}
+        run: |
+          set -euo pipefail
+          name="${FROM_INPUT#v}"
+          if [ -z "$name" ]; then
+            name="$(sed -n 's/^version:[[:space:]]*\([^+[:space:]]*\).*/\1/p' app/pubspec.yaml)-nas-lite"
+          fi
+          printf 'name=%s\n' "$name" >> "$GITHUB_OUTPUT"
+          echo "version name: $name"
+
+      - name: Toolchain (JDK 17 + Flutter + Android SDK)
+        run: |
+          set -euo pipefail
+          bash tooling/setup-toolchain.sh
+          # env.sh 由脚本生成，提供 JAVA_HOME / ANDROID_HOME / PATH
+          cat tooling/env.sh >> "$GITHUB_ENV"
+          source tooling/env.sh
+          flutter --version
+          java -version
+
+      - name: Build (runtime-free)
+        env:
+          DSH_SKIP_RUNTIME: "1"
+        run: |
+          set -euo pipefail
+          source tooling/env.sh
+          bash tooling/build-apk.sh \
+            -f arm64 \
+            --no-companion \
+            --build-name "${{ steps.ver.outputs.name }}"
+
+      - name: Show what got built
+        run: |
+          set -euo pipefail
+          ls -lh app/build/app/outputs/flutter-apk/ || true
+          # 瘦身核对：APK 里不该出现 runtime 资产
+          apk=$(ls app/build/app/outputs/flutter-apk/*arm64*release*.apk | head -1)
+          echo "APK: $apk ($(du -h "$apk" | cut -f1))"
+          if unzip -l "$apk" | grep -qE 'assets/runtime/(rootfs|base|engine)-'; then
+            echo '::error::APK 仍然包含本地引擎资产，DSH_SKIP_RUNTIME 未生效'
+            exit 1
+          fi
+          echo 'runtime 资产已排除 ✓'
+
+      - name: Upload APK
+        uses: actions/yuprrjfc@v4
+        with:
+          name: dsh-go-nas-lite-arm64-${{ steps.ver.outputs.name }}
+          path: app/build/app/outputs/flutter-apk/*arm64*release*.apk
+          if-no-files-found: error
+          retention-days: 14

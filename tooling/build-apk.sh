@@ -171,8 +171,11 @@ fi
 
 # Check every selected flavor before starting any build or writing build config.
 # Debug/profile may intentionally exercise UI without a bundled runtime.
-if [[ $mode == release ]]; then
-  python3 -I "$ROOT/tooling/check_runtime_bundle.py" "${flavors[@]}"
+# DSH_SKIP_RUNTIME=1 跳过本地引擎：runtime/ 不存在也能出包（魔改版瘦身用）。
+if [[ "${DSH_SKIP_RUNTIME:-0}" != "1" ]]; then
+  if [[ $mode == release ]]; then
+    python3 -I "$ROOT/tooling/check_runtime_bundle.py" "${flavors[@]}"
+  fi
 fi
 
 # Toolchain: use what's on PATH; the gitignored tooling/env.sh is the fallback.
@@ -215,20 +218,23 @@ if ((beta)); then
     "$beta_file" >"$beta_json")
 fi
 
-# libtawcroot.so for the tawcroot launch method (the default where available), from the pinned tawc commit.
-# Release builds must carry it; other builds go on without it (the option shows unavailable).
-if ! python3 -I "$ROOT/runtime/tawcroot/build.py"; then
-  [[ $mode == release ]] && die "tawcroot: libtawcroot.so did not build"
-  rm -rf "$ROOT/runtime/out-tawcroot" # never package an older build's library
-  echo "build-apk: building without libtawcroot.so; the tawcroot launch option will be unavailable" >&2
-fi
+# DSH_SKIP_RUNTIME=1 时两个 .so 一律不编，release 也不再 die。
+if [[ "${DSH_SKIP_RUNTIME:-0}" != "1" ]]; then
+  # libtawcroot.so for the tawcroot launch method (the default where available), from the pinned tawc commit.
+  # Release builds must carry it; other builds go on without it (the option shows unavailable).
+  if ! python3 -I "$ROOT/runtime/tawcroot/build.py"; then
+    [[ $mode == release ]] && die "tawcroot: libtawcroot.so did not build"
+    rm -rf "$ROOT/runtime/out-tawcroot" # never package an older build's library
+    echo "build-apk: building without libtawcroot.so; the tawcroot launch option will be unavailable" >&2
+  fi
 
-# libdsh-pty.so for interactive root PTY sessions (unlocked only by a host-root plugin).
-# Release builds must carry it; other builds go on without it (PTY reports ptyHelperNotBundled).
-if ! python3 -I "$ROOT/runtime/root-pty/build.py"; then
-  [[ $mode == release ]] && die "root-pty: libdsh-pty.so did not build"
-  rm -rf "$ROOT/runtime/out-root-pty"
-  echo "build-apk: building without libdsh-pty.so; interactive root PTY will be unavailable" >&2
+  # libdsh-pty.so for interactive root PTY sessions (unlocked only by a host-root plugin).
+  # Release builds must carry it; other builds go on without it (PTY reports ptyHelperNotBundled).
+  if ! python3 -I "$ROOT/runtime/root-pty/build.py"; then
+    [[ $mode == release ]] && die "root-pty: libdsh-pty.so did not build"
+    rm -rf "$ROOT/runtime/out-root-pty"
+    echo "build-apk: building without libdsh-pty.so; interactive root PTY will be unavailable" >&2
+  fi
 fi
 
 # aapt2 to read back what was built (optional).

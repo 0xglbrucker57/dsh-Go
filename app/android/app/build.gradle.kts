@@ -147,18 +147,21 @@ android {
         }
     }
 
-    sourceSets {
-        getByName("main") {
-            jniLibs.srcDir(File(tawcrootOut, "jniLibs"))
-            jniLibs.srcDir(File(rootPtyOut, "jniLibs"))
-        }
-        getByName("arm64") {
-            assets.srcDir(File(runtimeOut, "arm64-v8a/assets"))
-            jniLibs.srcDir(File(runtimeOut, "arm64-v8a/jniLibs"))
-        }
-        getByName("x64") {
-            assets.srcDir(File(runtimeOut, "x86_64/assets"))
-            jniLibs.srcDir(File(runtimeOut, "x86_64/jniLibs"))
+    // DSH_SKIP_RUNTIME=1：不带本地引擎（runtime/out 与两个 .so）出包，只留 UI 与远程连接。
+    if (System.getenv("DSH_SKIP_RUNTIME") != "1") {
+        sourceSets {
+            getByName("main") {
+                jniLibs.srcDir(File(tawcrootOut, "jniLibs"))
+                jniLibs.srcDir(File(rootPtyOut, "jniLibs"))
+            }
+            getByName("arm64") {
+                assets.srcDir(File(runtimeOut, "arm64-v8a/assets"))
+                jniLibs.srcDir(File(runtimeOut, "arm64-v8a/jniLibs"))
+            }
+            getByName("x64") {
+                assets.srcDir(File(runtimeOut, "x86_64/assets"))
+                jniLibs.srcDir(File(runtimeOut, "x86_64/jniLibs"))
+            }
         }
     }
 

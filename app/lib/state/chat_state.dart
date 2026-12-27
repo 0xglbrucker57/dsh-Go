@@ -557,6 +557,8 @@ class ChatController extends Notifier<ChatState> {
   Completer<bool> _syncReady = Completer<bool>();
   Future<bool>? _resyncFuture;
   Object? _resyncOwner;
+  /// 断流后的自动重同步：单飞定时器，resync 结束与 dispose 都会取消它。
+  Timer? _autoResync;
   bool _autoApprove = false;
   Set<String> _autoAnswered = const {};
   HostRef? _approvalHost;
@@ -677,6 +679,14 @@ class ChatController extends Notifier<ChatState> {
         return conn != null && conn.hasDsh ? conn.client : null;
       }),
     );
+    // 回前台 / 网络恢复时补一次重同步：断流且不在 sync 中就直接重开跟随，
+    // 不等 2 秒防抖（那是断流当下的兜底，这里是外部信号触发的加速）。
+    final netKicks = ref.read(networkKicksProvider).listen((_) {
+      if (!ref.mounted) return;
+      if (!state.streamLost || state.resyncing) return;
+      if (_client == null) return;
+      unawaited(resync());
+    });
     ref.onDispose(() {
       // Invalidation runs before a lazy rebuild replaces the still-mounted Ref.
       _modelChange = null;
@@ -689,6 +699,9 @@ class ChatController extends Notifier<ChatState> {
       _flush = null;
       _stopTimeout?.cancel();
       _awayTimer?.cancel();
+      _autoResync?.cancel();
+      _autoResync = null;
+      unawaited(netKicks.cancel());
       unawaited(_sub?.cancel());
       unawaited(_states?.cancel());
     });
@@ -839,7 +852,7 @@ class ChatController extends Notifier<ChatState> {
     final client = _client;
     final listener = _listenOwner;
     if (client == null) return false;
-    final ready = await _syncReady.future.timeout(const Duration(seconds: 10), onTimeout: () => false);
+    final ready = await _syncReady.future.timeout(const Duration(seconds: 25), onTimeout: () => false);
     if (!owner.mounted ||
         !identical(client, _client) ||
         !identical(listener, _listenOwner) ||
@@ -887,10 +900,25 @@ class ChatController extends Notifier<ChatState> {
         if (identical(_resyncOwner, attempt)) {
           _resyncOwner = null;
           _resyncFuture = null;
+          _autoResync?.cancel();
+          _autoResync = null;
           if (owner.mounted && identical(client, _client)) state = state.copyWith(resyncing: false);
         }
       }
     })();
+  }
+
+  /// 断流后自动重同步：2 秒后做一次机会性重试，条件不满足就罢手。
+  /// 单飞防抖（重排即取消），resync 结束与 dispose 都会清掉它，避免无限刷屏。
+  void _scheduleAutoResync() {
+    _autoResync?.cancel();
+    _autoResync = Timer(const Duration(seconds: 2), () {
+      _autoResync = null;
+      if (!ref.mounted) return;
+      if (!state.streamLost || state.resyncing) return;
+      if (_client == null) return;
+      unawaited(resync());
+    });
   }
 
   void _retireHostRequests() {
@@ -1037,6 +1065,7 @@ class ChatController extends Notifier<ChatState> {
             appErrorLog.record(AppErrorSource.session, e, stack);
             final message = chatErrorText(e, action: appL10n.stateChatSyncInterrupted);
             state = state.copyWith(error: message, syncError: message, streamLost: true, loading: false);
+            _scheduleAutoResync();
           },
           onDone: () {
             if (!current()) return;
@@ -1044,6 +1073,7 @@ class ChatController extends Notifier<ChatState> {
             _markSyncing();
             if (!_syncReady.isCompleted) _syncReady.complete(false);
             state = state.copyWith(streamLost: true, loading: false);
+            _scheduleAutoResync();
           },
         );
   }
