@@ -7,8 +7,10 @@
 # - 无 key.properties 时 Gradle 回落 debug 签名，自用可直接安装；
 #   想要固定签名就在 fork 里放 android/key.properties + keystore（不要提交密钥）。
 #
-# 工具链版本对齐作者路径：tooling/setup-toolchain.sh 自装 JDK 17 + Flutter 3.47.7
-# + Android SDK，NDK/compileSdk 从 Flutter Gradle 插件里探测，不写死。
+# 工具链不走 tooling/setup-toolchain.sh：那个脚本写死国内镜像
+# （storage.flutter-io.cn / pub.flutter-io.cn），在 GitHub 的美区 runner 上会超时。
+# 这里改用官方 action 装 Flutter，Android SDK 用 runner 预装的那套，
+# NDK / compileSdk 仍从 Flutter 的 Gradle 插件里探测，不写死版本。
 name: build-nas-lite
 
 on:
@@ -31,7 +33,7 @@ concurrency:
 
 env:
   TZ: Asia/Shanghai
-  # 只出 arm64 手机包，砍掉本地引擎后构建很轻，daemon 与 VFS 监视都关掉。
+  FLUTTER_VERSION: '3.47.7'
   GRADLE_OPTS: -Xmx2560m -XX:MaxMetaspaceSize=768m -Dorg.gradle.daemon=false -Dorg.gradle.vfs.watch=false -Dorg.gradle.workers.max=2
 
 jobs:
@@ -58,39 +60,54 @@ jobs:
           printf 'name=%s\n' "$name" >> "$GITHUB_OUTPUT"
           echo "version name: $name"
 
-      - name: Toolchain (JDK 17 + Flutter + Android SDK)
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+
+      - name: Set up Android SDK (NDK / platform / build-tools)
         run: |
           set -euo pipefail
-          bash tooling/setup-toolchain.sh
-          # env.sh 由脚本生成，提供 JAVA_HOME / ANDROID_HOME / PATH
-          cat tooling/env.sh >> "$GITHUB_ENV"
-          source tooling/env.sh
-          flutter --version
-          java -version
+          # runner 预装 Android SDK；用它的 sdkmanager 补齐 Flutter 需要的版本
+          ext=$(find "$FLUTTER_ROOT/packages/flutter_tools/gradle/src/main" -name 'FlutterExtension.*' -print -quit)
+          ndk=$(grep -oE 'ndkVersion[^"]*"[0-9.]+"' "$ext" | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | head -1)
+          sdkv=$(grep -oE 'compileSdkVersion[^0-9]*[0-9]+' "$ext" | grep -oE '[0-9]+$' | head -1)
+          echo "compileSdk=$sdkv ndk=$ndk ANDROID_HOME=$ANDROID_HOME"
+          yes | sdkmanager --licenses >/dev/null || true
+          sdkmanager "platform-tools" "platforms;android-${sdkv}" "build-tools;${sdkv}.0.0" "ndk;${ndk}" "cmake;3.22.1"
+          flutter config --no-analytics --android-sdk "$ANDROID_HOME" --jdk-dir "$JAVA_HOME"
+          flutter precache --android
+          printf 'sdk.dir=%s\nflutter.sdk=%s\n' "$ANDROID_HOME" "$FLUTTER_ROOT" > app/android/local.properties
 
       - name: Build (runtime-free)
         env:
-          DSH_SKIP_RUNTIME: "1"
+          DSH_SKIP_RUNTIME: '1'
         run: |
           set -euo pipefail
-          source tooling/env.sh
           bash tooling/build-apk.sh \
             -f arm64 \
             --no-companion \
             --build-name "${{ steps.ver.outputs.name }}"
 
-      - name: Show what got built
+      - name: Verify runtime is excluded
         run: |
           set -euo pipefail
           ls -lh app/build/app/outputs/flutter-apk/ || true
-          # 瘦身核对：APK 里不该出现 runtime 资产
           apk=$(ls app/build/app/outputs/flutter-apk/*arm64*release*.apk | head -1)
           echo "APK: $apk ($(du -h "$apk" | cut -f1))"
           if unzip -l "$apk" | grep -qE 'assets/runtime/(rootfs|base|engine)-'; then
             echo '::error::APK 仍然包含本地引擎资产，DSH_SKIP_RUNTIME 未生效'
             exit 1
           fi
-          echo 'runtime 资产已排除 ✓'
+          echo 'runtime 资产已排除 OK'
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
