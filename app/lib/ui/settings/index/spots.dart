@@ -445,6 +445,8 @@ final _pages = <SettingsPageMeta>[
     links: const ['phone'],
     androidOnly: true,
     iosToo: true,
+    // 手机操控只能操作本机；连远程主机时搜索里也不该出现。
+    condition: SpotCondition.localHost,
   ),
   SettingsPageMeta(
     SettingsPageId.systemActions,
@@ -625,6 +627,8 @@ final _pages = <SettingsPageMeta>[
     keywords: (l) => l.searchKwEngine,
     freq: Freq.medium,
     links: const ['engine'],
+    // 只有本机主机在用时才有这一页；连远程主机时搜索里也不该出现。
+    condition: SpotCondition.localHost,
   ),
   SettingsPageMeta(
     SettingsPageId.remote,

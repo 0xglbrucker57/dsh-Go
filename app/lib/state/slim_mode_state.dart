@@ -42,7 +42,7 @@ class SlimModeState {
   static const _allHidden = <SlimFeature>{
     SlimFeature.companion,
     SlimFeature.tavern,
-    SlimFeature.pets,
+    // 桌宠不在默认收起之列：远程端也想要那只小家伙陪着。
     SlimFeature.whaleIsland,
     SlimFeature.community,
   };
